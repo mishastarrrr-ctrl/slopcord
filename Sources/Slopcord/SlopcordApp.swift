@@ -83,7 +83,9 @@ struct ContentView: View {
                 if let chat = engine.chat {
                     Text(chat.title).bold()
                     ForEach(chat.messages.suffix(4)) { message in
-                        Text("\(message.author ?? "(same person)"): \(message.text)").lineLimit(2)
+                        let isYou = message.author.map(ReplyTracker.key) == ReplyTracker.key(myName)
+                        Text("\(message.author ?? "(same person)")\(isYou ? " (you)" : ""): \(message.text)")
+                            .lineLimit(2)
                     }
                 } else {
                     Text("No open Discord chat found.").foregroundStyle(.secondary)

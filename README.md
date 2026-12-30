@@ -23,8 +23,9 @@ in System Settings > Privacy & Security > Accessibility, then allow it again.
 
 ## How it behaves
 
-- It only answers in the chat that was open when you pressed Start, and only messages that
-  arrive after that.
+- It only answers in the chat that was open when you pressed Start, including anything
+  you haven't answered yet.
+- Keep part of Discord's window visible. Discord may stop updating while it's fully covered.
 - Discord comes to the front for a few seconds while it types, then your previous app returns.
 - It pauses if you switch chats or have an unsent message, and stops if you click away mid-typing.
 - It never types `@`, so it can't ping anyone.

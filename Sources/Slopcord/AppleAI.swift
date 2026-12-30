@@ -16,6 +16,9 @@ enum AppleAI {
         }
     }
 
+    /// Loads the AI ahead of time, so the first reply isn't slow.
+    static func warmUp() { LanguageModelSession().prewarm() }
+
     /// Returns nil when Apple's safety filter or language support rules out an answer.
     static func reply(to messages: [AIMessage]) async throws -> String? {
         guard let newest = messages.last, newest.role == "user" else { return nil }

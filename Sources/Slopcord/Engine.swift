@@ -41,6 +41,11 @@ final class Engine: ObservableObject {
         skipped = 0
         status = "Watching \(chat.title)"
         task = Task {
+            // Without this, macOS slows the app down whenever its window is in the background.
+            let activity = ProcessInfo.processInfo.beginActivity(
+                options: .userInitiatedAllowingIdleSystemSleep, reason: "Watching Discord")
+            defer { ProcessInfo.processInfo.endActivity(activity) }
+            AppleAI.warmUp()
             do {
                 try await run(chat, myName: myName, character: character)
             } catch is CancellationError {
@@ -55,12 +60,13 @@ final class Engine: ObservableObject {
     func stop() { task?.cancel() }
 
     private func run(_ first: ChatSnapshot, myName: String, character: String) async throws {
-        var tracker = ReplyTracker(myName: myName, startingFrom: first)
+        var tracker = ReplyTracker(myName: myName)
         var lastSeen: UInt64?
+        var quietSince = ContinuousClock.now
         var replies = 0
 
         while true {
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .milliseconds(500))
             guard let now = await screen.read() else {
                 status = "Paused: can't see a Discord chat"
                 continue
@@ -70,8 +76,11 @@ final class Engine: ObservableObject {
                 status = "Paused: go back to \(first.title) to continue"
                 continue
             }
-            guard let newest = tracker.pending(in: now.messages).last else {
-                status = "Watching \(first.title)"
+            let pending = tracker.pending(in: now.messages)
+            guard let newest = pending.last else {
+                status = await screen.isHidden()
+                    ? "Discord is hidden or covered. Keep part of its window visible or replies may be late."
+                    : "Watching \(first.title)"
                 continue
             }
             guard now.draft.isEmpty else {
@@ -79,15 +88,19 @@ final class Engine: ObservableObject {
                 continue
             }
             // Wait until they've stopped sending, so several quick messages get one answer.
-            guard newest.id == lastSeen else {
+            if newest.id != lastSeen {
                 lastSeen = newest.id
-                continue
+                quietSince = .now
             }
+            guard quietSince.duration(to: .now) >= .seconds(1) else { continue }
 
             status = "Thinking…"
-            let history = tracker.resolve(now.messages)
+            // Unanswered messages go last, even if one of our replies landed below them.
+            let history = tracker.resolve(now.messages).filter { !pending.contains($0) } + pending
+            let started = ContinuousClock.now
             let prompt = Prompt.build(character: character, history: history, isMine: tracker.isMine)
             let reply = try await AppleAI.reply(to: prompt)
+            let seconds = started.duration(to: .now) / .seconds(1)
             try Task.checkCancellation()
 
             // You may have answered it yourself in the meantime.
@@ -102,13 +115,12 @@ final class Engine: ObservableObject {
             status = "Typing…"
             tracker.willSend(reply)
             try await screen.send(reply, inChannel: first.channelID)
-            log.append(reply)
+            log.append("\(reply)  (AI took \(String(format: "%.1f", seconds))s)")
             replies += 1
             if replies >= Self.maxReplies {
                 status = "Stopped after \(replies) replies. Press Start to keep going."
                 return
             }
-            try await Task.sleep(for: .seconds(4))
         }
     }
 }

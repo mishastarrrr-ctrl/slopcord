@@ -73,6 +73,7 @@ actor DiscordScreen {
     private var list: AXNode?
     private var box: AXNode?
     private var cache: [UInt64: ChatMessage] = [:]
+    private var unconfirmed: [UInt64: ChatMessage] = [:]
 
     private func discord() -> NSRunningApplication? {
         Self.bundleIDs.lazy.compactMap { NSRunningApplication.runningApplications(withBundleIdentifier: $0).first }.first
@@ -105,8 +106,31 @@ actor DiscordScreen {
     }
 
     private func boxText() -> String {
-        (box?.string("AXValue") ?? "")
+        guard let box else { return "" }
+        let text = box.string("AXValue")
             .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}\u{200B}")))
+        // An empty box can report its grey hint, like "Message @bob", as if it were typed.
+        let hints = [box.string("AXDescription"), box.string("AXPlaceholderValue")]
+        return hints.contains(text) ? "" : text
+    }
+
+    /// True when Discord's window is hidden, minimized, or completely behind another window.
+    /// It can stop updating then, so new messages may not be readable yet.
+    func isHidden() -> Bool {
+        guard let app = discord() else { return true }
+        let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        var inFront: [CGRect] = []
+        for window in windows where window[kCGWindowLayer as String] as? Int == 0 {
+            guard let bounds = window[kCGWindowBounds as String] as? NSDictionary,
+                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { continue }
+            if window[kCGWindowOwnerPID as String] as? pid_t == app.processIdentifier {
+                if !inFront.contains(where: { $0.contains(frame) }) { return false }
+            } else {
+                inFront.append(frame)
+            }
+        }
+        return true
     }
 
     /// The channel currently shown in the message list, if it is still on screen.
@@ -129,11 +153,17 @@ actor DiscordScreen {
         }
         guard let channel = rows.last?.channel, let box else { return nil }
 
-        let messages = rows.suffix(Self.messagesToRead).map { row in
+        let messages = rows.suffix(Self.messagesToRead).compactMap { row -> ChatMessage? in
             if let known = cache[row.id] { return known }
             let message = readMessage(row.node, id: row.id)
-            // Discord fills in rows bit by bit, so only remember complete ones.
-            if !message.text.isEmpty { cache[row.id] = message }
+            // A row can be read while Discord is still filling it in, which could pin it on
+            // the wrong person. Only trust it once it reads the same twice.
+            guard unconfirmed[row.id] == message else {
+                unconfirmed[row.id] = message
+                return nil
+            }
+            cache[row.id] = message
+            unconfirmed[row.id] = nil
             return message
         }
         if cache.count > 500 { cache = cache.filter { id, _ in messages.contains { $0.id == id } } }
@@ -184,14 +214,15 @@ actor DiscordScreen {
         for character in text + " " {
             guard isInFront(app) else { throw ScreenError.movedAway }
             press(key: 0, typing: String(character), pid: app.processIdentifier)
-            try await Task.sleep(for: .milliseconds(30))
+            try await Task.sleep(for: .milliseconds(10))
         }
-        try await Task.sleep(for: .milliseconds(300))
+        do { try await wait { comparable(self.boxText()) == comparable(text) } } catch is ScreenError {
+            throw ScreenError.typingFailed
+        }
 
         guard isInFront(app), isFocused(box, in: app), rows().last?.channel == channel else {
             throw ScreenError.movedAway
         }
-        guard comparable(boxText()) == comparable(text) else { throw ScreenError.typingFailed }
 
         press(key: 36, typing: nil, pid: app.processIdentifier)
         do { try await wait { self.boxText().isEmpty } } catch is ScreenError { throw ScreenError.notSent }
@@ -213,9 +244,9 @@ actor DiscordScreen {
     }
 
     private func wait(until done: () -> Bool) async throws {
-        for _ in 0..<20 {
+        for _ in 0..<40 {
             if done() { return }
-            try await Task.sleep(for: .milliseconds(100))
+            try await Task.sleep(for: .milliseconds(50))
         }
         throw ScreenError.movedAway
     }

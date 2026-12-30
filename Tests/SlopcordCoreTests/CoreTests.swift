@@ -2,9 +2,6 @@ import XCTest
 @testable import SlopcordCore
 
 final class CoreTests: XCTestCase {
-    func chat(_ messages: [ChatMessage]) -> ChatSnapshot {
-        ChatSnapshot(channelID: "1", title: "Message @bob", messages: messages, draft: "")
-    }
     func msg(_ id: UInt64, _ author: String?, _ text: String) -> ChatMessage {
         ChatMessage(id: id, author: author, text: text)
     }
@@ -17,34 +14,48 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(parseMessageRowID("chat-messages-123"))
     }
 
-    func testIgnoresOldMessagesAndMyOwn() {
-        let old = [msg(1, "bob", "hi")]
-        var t = ReplyTracker(myName: "Me", startingFrom: chat(old))
-        XCTAssertEqual(t.pending(in: old), [])
-        XCTAssertEqual(t.pending(in: old + [msg(2, " me ", "yo")]), [])
-        XCTAssertEqual(t.pending(in: old + [msg(2, "me", "yo"), msg(3, "bob", "sup")]).map(\.id), [3])
+    func testAnswersWhatIsWaitingButNotWhatIAnswered() {
+        var t = ReplyTracker(myName: "Me")
+        let answered = [msg(1, "bob", "hi"), msg(2, " me ", "yo")]
+        XCTAssertEqual(t.pending(in: answered), [])
+        XCTAssertEqual(t.pending(in: answered + [msg(3, "bob", "sup")]).map(\.id), [3])
+    }
+
+    func testMessageArrivingWhileTypingStillGetsAnswered() {
+        var t = ReplyTracker(myName: "me")
+        XCTAssertEqual(t.pending(in: [msg(1, "bob", "hi")]).map(\.id), [1])
+        t.markHandled(upTo: 1)
+        t.willSend("Arr!")
+        let chat = [msg(1, "bob", "hi"), msg(2, nil, "u there?"), msg(3, "me", "Arr!")]
+        XCTAssertEqual(t.pending(in: chat).map(\.id), [2])
+        XCTAssertEqual(t.pending(in: chat + [msg(4, "me", "typed by hand")]), [])
+    }
+
+    func testUnsentNumberAheadOfServerClockDoesNotHideReplies() {
+        var t = ReplyTracker(myName: "me")
+        XCTAssertEqual(t.pending(in: [msg(900, "me", "yo"), msg(800, "bob", "hey")]).map(\.id), [800])
     }
 
     func testGroupedMessagesInheritAuthor() {
-        var t = ReplyTracker(myName: "me", startingFrom: chat([msg(1, "bob", "hi")]))
-        XCTAssertEqual(t.pending(in: [msg(1, "bob", "hi"), msg(2, nil, "there")]).map(\.author), ["bob"])
+        var t = ReplyTracker(myName: "me")
+        XCTAssertEqual(t.pending(in: [msg(1, "bob", "hi"), msg(2, nil, "there")]).map(\.author), ["bob", "bob"])
         // Still known after the named message scrolls out of view.
         XCTAssertEqual(t.pending(in: [msg(2, nil, "there"), msg(3, nil, "hm")]).map(\.author), ["bob", "bob"])
     }
 
     func testUnknownAuthorIsNeverAnswered() {
-        var t = ReplyTracker(myName: "me", startingFrom: chat([]))
+        var t = ReplyTracker(myName: "me")
         XCTAssertEqual(t.pending(in: [msg(2, nil, "who said this")]), [])
     }
 
     func testAnsweringManuallyCancelsReply() {
-        var t = ReplyTracker(myName: "me", startingFrom: chat([]))
+        var t = ReplyTracker(myName: "me")
         XCTAssertEqual(t.pending(in: [msg(1, "bob", "hi")]).count, 1)
         XCTAssertEqual(t.pending(in: [msg(1, "bob", "hi"), msg(2, "me", "hey")]), [])
     }
 
     func testNeverAnswersItselfUnderAnUnknownNickname() {
-        var t = ReplyTracker(myName: "me", startingFrom: chat([]))
+        var t = ReplyTracker(myName: "me")
         t.willSend("Arr, hello! 😂")
         let echo = [msg(5, "ServerNick", "Arr, hello! :joy:")]
         XCTAssertEqual(t.pending(in: echo), [])
