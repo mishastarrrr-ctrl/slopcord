@@ -10,4 +10,4 @@ var targets: [Target] = [
 targets.append(.executableTarget(name: "Slopcord", dependencies: ["SlopcordCore"]))
 #endif
 
-let package = Package(name: "Slopcord", platforms: [.macOS(.v14)], targets: targets)
+let package = Package(name: "Slopcord", platforms: [.macOS("26.0")], targets: targets)

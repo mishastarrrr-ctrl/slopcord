@@ -83,32 +83,4 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Prompt.clean("One. " + String(repeating: "a", count: 400)), "One.")
         XCTAssertEqual(Prompt.clean("👨‍👩‍👧 hi"), "👨‍👩‍👧 hi")
     }
-
-    func testPullProgress() throws {
-        XCTAssertEqual(try Ollama.pullProgress(line: #"{"status":"x","total":200,"completed":50}"#), 0.25)
-        XCTAssertNil(try Ollama.pullProgress(line: #"{"status":"success"}"#))
-        XCTAssertThrowsError(try Ollama.pullProgress(line: #"{"error":"nope"}"#))
-    }
-
-    /// Runs only when SLOPCORD_OLLAMA_URL points at an Ollama that has gemma3:1b.
-    func testRealOllama() async throws {
-        guard let url = ProcessInfo.processInfo.environment["SLOPCORD_OLLAMA_URL"] else {
-            throw XCTSkip("SLOPCORD_OLLAMA_URL not set")
-        }
-        let ollama = Ollama(base: URL(string: url)!)
-        let installed = try await ollama.installedModels()
-        XCTAssertTrue(installed.contains("gemma3:1b"), "\(installed)")
-        for text in ["yo whats up", "are you a bot lol"] {
-            let prompt = Prompt.build(
-                character: "You are a grumpy old pirate.", history: [msg(1, "bob", text)], isMine: { _ in false })
-            let reply = try await ollama.reply(model: "gemma3:1b", messages: prompt)
-            print("REPLY to \(text): \(reply)")
-            XCTAssertFalse(reply.isEmpty)
-        }
-        try await ollama.unload(model: "gemma3:1b")
-        do {
-            _ = try await ollama.reply(model: "missing", messages: [])
-            XCTFail("expected an error")
-        } catch { print("ERROR TEXT: \(error.localizedDescription)") }
-    }
 }

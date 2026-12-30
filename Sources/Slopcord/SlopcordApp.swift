@@ -18,14 +18,13 @@ struct ContentView: View {
     @ObservedObject var engine: Engine
     @AppStorage("myName") private var myName = ""
     @AppStorage("character") private var character = ""
-    @AppStorage("model") private var model = AIModel.all[0].id
 
     private func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     /// The first thing still missing, or nil when everything is ready.
     private var todo: String? {
         if !engine.trusted { return "Allow Accessibility access first" }
-        if engine.modelState != .ready { return "Set up the AI first" }
+        if engine.aiProblem != nil { return "Set up the AI first" }
         if isBlank(myName) { return "Enter your Discord name" }
         if isBlank(character) { return "Write a character" }
         if engine.chat == nil { return "Open a chat in Discord" }
@@ -46,7 +45,7 @@ struct ContentView: View {
                         Button("Stop") { engine.stop() }.controlSize(.large).tint(.red)
                     } else {
                         Button("Start in this chat") {
-                            engine.start(myName: myName, character: character, model: model)
+                            engine.start(myName: myName, character: character)
                         }
                         .controlSize(.large)
                         .disabled(todo != nil)
@@ -63,20 +62,13 @@ struct ContentView: View {
             }
 
             Section("AI") {
-                Picker("Model", selection: $model) {
-                    ForEach(AIModel.all) { Text($0.label).tag($0.id) }
-                }
-                switch engine.modelState {
-                case .checking: Text("Checking…").foregroundStyle(.secondary)
-                case .noOllama:
-                    Text("Ollama isn't running. It's the free app that runs the AI on your Mac.")
-                    Link("Download Ollama", destination: URL(string: "https://ollama.com/download")!)
-                case .missing: Button("Download this model") { Task { await engine.download(model: model) } }
-                case .downloading(let progress): ProgressView("Downloading…", value: progress)
-                case .ready: Label("Ready", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                if let problem = engine.aiProblem {
+                    Text(problem)
+                } else {
+                    Label("Built into your Mac and ready", systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
                 }
             }
-            .disabled(engine.running)
 
             Section("You") {
                 TextField("Your display name in Discord", text: $myName)
@@ -98,6 +90,11 @@ struct ContentView: View {
                 }
             }
 
+            if engine.skipped > 0 {
+                Text("Apple's AI declined to answer \(engine.skipped) message(s), so they were skipped.")
+                    .foregroundStyle(.secondary)
+            }
+
             if !engine.log.isEmpty {
                 Section("Sent") {
                     ForEach(Array(engine.log.enumerated().reversed()), id: \.offset) { Text($0.element) }
@@ -105,9 +102,9 @@ struct ContentView: View {
             }
         }
         .formStyle(.grouped)
-        .task(id: model) {
+        .task {
             while !Task.isCancelled {
-                await engine.refresh(model: model)
+                await engine.refresh()
                 try? await Task.sleep(for: .seconds(2))
             }
         }
