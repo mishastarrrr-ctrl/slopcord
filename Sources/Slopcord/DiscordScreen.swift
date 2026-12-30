@@ -68,7 +68,7 @@ enum ScreenError: LocalizedError {
 /// Discord window on screen; there is no Discord login, token or API involved.
 actor DiscordScreen {
     private static let bundleIDs = ["com.hnc.Discord", "com.hnc.DiscordPTB", "com.hnc.DiscordCanary"]
-    private static let messagesToRead = 25
+    private static let messagesToRead = 50
 
     private var list: AXNode?
     private var box: AXNode?

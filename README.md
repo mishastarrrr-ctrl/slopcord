@@ -21,6 +21,14 @@ account or extra downloads, and your chats stay on your computer.
 After rebuilding, macOS may ask for Accessibility access again: remove the old Slopcord entry
 in System Settings > Privacy & Security > Accessibility, then allow it again.
 
+## Two ways to talk
+
+- **My character:** it plays whoever you describe.
+- **The other person:** it copies whoever it is answering. It learns their favourite words,
+  phrases, openers, emoji, message length, capitals and punctuation, and gets closer the more
+  they write. It keeps up to 500 of their messages in
+  `~/Library/Application Support/Slopcord/styles.json`, only on your Mac. **Forget** deletes them.
+
 ## How it behaves
 
 - It only answers in the chat that was open when you pressed Start, including anything

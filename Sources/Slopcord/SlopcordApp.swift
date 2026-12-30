@@ -18,6 +18,11 @@ struct ContentView: View {
     @ObservedObject var engine: Engine
     @AppStorage("myName") private var myName = ""
     @AppStorage("character") private var character = ""
+    @AppStorage("copyThem") private var copyThem = false
+
+    @ViewBuilder private func learned(_ label: String, _ items: [String]) -> some View {
+        if !items.isEmpty { LabeledContent(label, value: items.joined(separator: ", ")) }
+    }
 
     private func isBlank(_ text: String) -> Bool { text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -26,7 +31,7 @@ struct ContentView: View {
         if !engine.trusted { return "Allow Accessibility access first" }
         if engine.aiProblem != nil { return "Set up the AI first" }
         if isBlank(myName) { return "Enter your Discord name" }
-        if isBlank(character) { return "Write a character" }
+        if !copyThem, isBlank(character) { return "Write a character" }
         if engine.chat == nil { return "Open a chat in Discord" }
         return nil
     }
@@ -45,7 +50,7 @@ struct ContentView: View {
                         Button("Stop") { engine.stop() }.controlSize(.large).tint(.red)
                     } else {
                         Button("Start in this chat") {
-                            engine.start(myName: myName, character: character)
+                            engine.start(myName: myName, character: character, copyThem: copyThem)
                         }
                         .controlSize(.large)
                         .disabled(todo != nil)
@@ -72,12 +77,33 @@ struct ContentView: View {
 
             Section("You") {
                 TextField("Your display name in Discord", text: $myName)
-                VStack(alignment: .leading) {
-                    Text("Character: who should the AI be, and how do they talk?")
-                    TextEditor(text: $character).font(.body).frame(minHeight: 90)
+                Picker("Talk like", selection: $copyThem) {
+                    Text("My character").tag(false)
+                    Text("The other person").tag(true)
+                }
+                .pickerStyle(.segmented)
+                if copyThem {
+                    Text("Learns how they text from their messages in this chat. Everything stays on this Mac.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading) {
+                        Text("Character: who should the AI be, and how do they talk?")
+                        TextEditor(text: $character).font(.body).frame(minHeight: 90)
+                    }
                 }
             }
             .disabled(engine.running)
+
+            if copyThem, let style = engine.style {
+                Section("Learned from \(style.name): \(style.messageCount) messages") {
+                    ForEach(style.habits, id: \.self) { Text($0) }
+                    learned("Words", style.words)
+                    learned("Phrases", style.phrases)
+                    learned("Starts with", style.openers)
+                    learned("Emoji", style.emoji)
+                    Button("Forget \(style.name)") { engine.forget(style.name) }.disabled(engine.running)
+                }
+            }
 
             Section("What Slopcord sees") {
                 if let chat = engine.chat {

@@ -28,6 +28,19 @@ public enum Prompt {
     public static func build(
         character: String, history: [ChatMessage], isMine: (ChatMessage) -> Bool, limit: Int = 12
     ) -> [AIMessage] {
+        build(instructions: character + "\n\n" + rules, history: history, isMine: isMine, limit: limit)
+    }
+
+    /// Copies how someone texts instead of playing a character.
+    public static func build(
+        copying style: Style, history: [ChatMessage], isMine: (ChatMessage) -> Bool, limit: Int = 12
+    ) -> [AIMessage] {
+        build(instructions: style.instructions, history: history, isMine: isMine, limit: limit)
+    }
+
+    private static func build(
+        instructions: String, history: [ChatMessage], isMine: (ChatMessage) -> Bool, limit: Int
+    ) -> [AIMessage] {
         let recent = history.filter { !$0.text.isEmpty && $0.author != nil }.suffix(limit)
         let isGroup = Set(recent.filter { !isMine($0) }.compactMap(\.author)).count > 1
 
@@ -44,7 +57,7 @@ public enum Prompt {
         }
         // Chat models expect the conversation to open with the other person.
         if turns.first?.role == "assistant" { turns.removeFirst() }
-        var system = character + "\n\n" + rules
+        var system = instructions
         if let last = turns.last, last.role == "user", asksIfAI(last.content) { system += "\n\n" + admitAI }
         return [AIMessage(role: "system", content: system)]
             + turns.map { AIMessage(role: $0.role, content: $0.content) }

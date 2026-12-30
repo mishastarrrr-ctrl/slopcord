@@ -13,11 +13,46 @@ final class Engine: ObservableObject {
     @Published private(set) var log: [String] = []
     /// Messages Apple's AI declined to answer.
     @Published private(set) var skipped = 0
+    /// What has been learned about whoever wrote last, when copying them.
+    @Published private(set) var style: Style?
     @Published private(set) var trusted = AXIsProcessTrusted()
     @Published private(set) var aiProblem = AppleAI.problem
 
     private let screen = DiscordScreen()
+    private var memory = StyleMemory()
+    private let memoryFile = URL.applicationSupportDirectory.appending(path: "Slopcord/styles.json")
     private var task: Task<Void, Never>?
+
+    init() {
+        if let data = try? Data(contentsOf: memoryFile),
+           let saved = try? JSONDecoder().decode(StyleMemory.self, from: data) { memory = saved }
+    }
+
+    // MARK: Learning
+
+    private func saveMemory() {
+        do {
+            try FileManager.default.createDirectory(
+                at: memoryFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try JSONEncoder().encode(memory).write(to: memoryFile, options: .atomic)
+        } catch {
+            log.append("Couldn't save what was learned: \(error.localizedDescription)")
+        }
+    }
+
+    private func learn(from messages: [ChatMessage]) {
+        let changed = memory.learn(from: messages)
+        if changed { saveMemory() }
+        if let name = messages.last(where: { $0.author != nil })?.author, changed || style?.name != name {
+            style = memory.style(of: name)
+        }
+    }
+
+    func forget(_ name: String) {
+        memory.forget(name)
+        saveMemory()
+        style = nil
+    }
 
     // MARK: Setup
 
@@ -34,11 +69,12 @@ final class Engine: ObservableObject {
 
     // MARK: Running
 
-    func start(myName: String, character: String) {
+    func start(myName: String, character: String, copyThem: Bool) {
         guard !running, let chat else { return }
         running = true
         log = []
         skipped = 0
+        style = nil
         status = "Watching \(chat.title)"
         task = Task {
             // Without this, macOS slows the app down whenever its window is in the background.
@@ -47,7 +83,7 @@ final class Engine: ObservableObject {
             defer { ProcessInfo.processInfo.endActivity(activity) }
             AppleAI.warmUp()
             do {
-                try await run(chat, myName: myName, character: character)
+                try await run(chat, myName: myName, character: character, copyThem: copyThem)
             } catch is CancellationError {
                 status = "Off"
             } catch {
@@ -59,7 +95,7 @@ final class Engine: ObservableObject {
 
     func stop() { task?.cancel() }
 
-    private func run(_ first: ChatSnapshot, myName: String, character: String) async throws {
+    private func run(_ first: ChatSnapshot, myName: String, character: String, copyThem: Bool) async throws {
         var tracker = ReplyTracker(myName: myName)
         var lastSeen: UInt64?
         var quietSince = ContinuousClock.now
@@ -77,6 +113,7 @@ final class Engine: ObservableObject {
                 continue
             }
             let pending = tracker.pending(in: now.messages)
+            if copyThem { learn(from: tracker.resolve(now.messages).filter { !tracker.isMine($0) }) }
             guard let newest = pending.last else {
                 status = await screen.isHidden()
                     ? "Discord is hidden or covered. Keep part of its window visible or replies may be late."
@@ -98,8 +135,18 @@ final class Engine: ObservableObject {
             // Unanswered messages go last, even if one of our replies landed below them.
             let history = tracker.resolve(now.messages).filter { !pending.contains($0) } + pending
             let started = ContinuousClock.now
-            let prompt = Prompt.build(character: character, history: history, isMine: tracker.isMine)
-            let reply = try await AppleAI.reply(to: prompt)
+            let copied = copyThem ? newest.author.map(memory.style) : nil
+            let prompt = copied.map { Prompt.build(copying: $0, history: history, isMine: tracker.isMine) }
+                ?? Prompt.build(character: character, history: history, isMine: tracker.isMine)
+            var reply = try await AppleAI.reply(to: prompt)
+            if let copied {
+                // Copying someone tempts the AI to just send their message back, so give it more tries.
+                for _ in 0..<2 {
+                    guard let text = reply, Style.isParroting(text, of: newest.text) else { break }
+                    reply = try await AppleAI.reply(to: prompt)
+                }
+                reply = reply.map(copied.apply)
+            }
             let seconds = started.duration(to: .now) / .seconds(1)
             try Task.checkCancellation()
 

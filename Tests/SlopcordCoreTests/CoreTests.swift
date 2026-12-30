@@ -94,4 +94,61 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Prompt.clean("One. " + String(repeating: "a", count: 400)), "One.")
         XCTAssertEqual(Prompt.clean("👨‍👩‍👧 hi"), "👨‍👩‍👧 hi")
     }
+
+    static let bobTexts = [
+        "yo u playing tn", "bruh im so tired rn", "nah thats crazy 😭", "u gotta see this fr", "bruh what 😭",
+        "idk maybe later", "thats actually insane fr", "yo wya", "im eating rn", "bruh u dont even know",
+        "nah im good", "idk ask sam fr",
+    ]
+
+    func bob() -> Style {
+        var memory = StyleMemory()
+        XCTAssertTrue(memory.learn(from: Self.bobTexts.enumerated().map { msg(UInt64($0 + 1), "Bob", $1) }))
+        return memory.style(of: "bob")
+    }
+
+    func testLearnsVocabularyAndHabits() {
+        let style = bob()
+        XCTAssertEqual(style.messageCount, 12)
+        for word in ["bruh", "fr", "rn", "nah", "u"] { XCTAssertTrue(style.words.contains(word), "\(style.words)") }
+        XCTAssertEqual(style.openers.first, "bruh")
+        XCTAssertEqual(style.emoji, ["😭"])
+        XCTAssertTrue(style.habits.contains("writes in all lowercase"))
+    }
+
+    func testAppliesHabits() {
+        XCTAssertEqual(bob().apply(to: "You're crazy, I don't know what you want right now."),
+                       "youre crazy idk what u want rn")
+        // Nothing learned means nothing changed.
+        XCTAssertEqual(StyleMemory().style(of: "amy").apply(to: "Hello, you."), "Hello, you.")
+    }
+
+    func testSpotsParroting() {
+        XCTAssertTrue(Style.isParroting("Bros i failed my math test!", of: "bro i failed my math test 😭"))
+        XCTAssertFalse(Style.isParroting("bruh that sucks bro", of: "bro i failed my math test 😭"))
+        XCTAssertFalse(Style.isParroting("nah", of: "nah u good"))
+    }
+
+    func testMemoryDoesNotCountTwiceAndForgets() throws {
+        var memory = StyleMemory()
+        let hi = msg(1, "Bob", "hi")
+        XCTAssertTrue(memory.learn(from: [hi]))
+        XCTAssertFalse(memory.learn(from: [hi]))
+        let saved = try JSONDecoder().decode(StyleMemory.self, from: JSONEncoder().encode(memory))
+        XCTAssertEqual(saved, memory)
+        XCTAssertTrue(memory.learn(from: (1...600).map { msg(UInt64($0), "Bob", "m\($0)") }))
+        XCTAssertEqual(memory.style(of: "Bob").messageCount, 500)
+        XCTAssertFalse(memory.learn(from: [msg(5, "Bob", "m5")]))
+        memory.forget("BOB")
+        XCTAssertEqual(memory.style(of: "Bob").messageCount, 0)
+    }
+
+    func testCopyPrompt() throws {
+        let p = Prompt.build(copying: bob(), history: [msg(99, "Bob", "wyd tn")], isMine: { _ in false })
+        XCTAssertTrue(p[0].content.contains("bruh what 😭"))
+        XCTAssertEqual(p[1].content, "wyd tn")
+        if let path = ProcessInfo.processInfo.environment["PROMPT_OUT"] {
+            try p[0].content.write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
 }
