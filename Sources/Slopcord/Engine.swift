@@ -136,7 +136,8 @@ final class Engine: ObservableObject {
             let history = tracker.resolve(now.messages).filter { !pending.contains($0) } + pending
             let started = ContinuousClock.now
             let copied = copyThem ? newest.author.map(memory.style) : nil
-            let prompt = copied.map { Prompt.build(copying: $0, history: history, isMine: tracker.isMine) }
+            let count = copied?.messagesToSend() ?? 1
+            let prompt = copied.map { Prompt.build(copying: $0, messages: count, history: history, isMine: tracker.isMine) }
                 ?? Prompt.build(character: character, history: history, isMine: tracker.isMine)
             var reply = try await AppleAI.reply(to: prompt)
             if let copied {
@@ -145,8 +146,9 @@ final class Engine: ObservableObject {
                     guard let text = reply, Style.isParroting(text, of: newest.text) else { break }
                     reply = try await AppleAI.reply(to: prompt)
                 }
-                reply = reply.map(copied.apply)
             }
+            var messages = reply.map { Prompt.messages($0, count: count) } ?? []
+            if let copied { messages = messages.map(copied.apply).filter { !$0.isEmpty } }
             let seconds = started.duration(to: .now) / .seconds(1)
             try Task.checkCancellation()
 
@@ -154,15 +156,15 @@ final class Engine: ObservableObject {
             guard let latest = await screen.read(), latest.channelID == first.channelID,
                   !tracker.pending(in: latest.messages).isEmpty else { continue }
             tracker.markHandled(upTo: newest.id)
-            guard let reply, !reply.isEmpty else {
+            guard !messages.isEmpty else {
                 skipped += 1
                 continue
             }
 
             status = "Typing…"
-            tracker.willSend(reply)
-            try await screen.send(reply, inChannel: first.channelID)
-            log.append("\(reply)  (AI took \(String(format: "%.1f", seconds))s)")
+            messages.forEach { tracker.willSend($0) }
+            try await screen.send(messages, pause: copied?.burstPause ?? 0, inChannel: first.channelID)
+            log.append("\(messages.joined(separator: "\n"))  (AI took \(String(format: "%.1f", seconds))s)")
             replies += 1
             if replies >= Self.maxReplies {
                 status = "Stopped after \(replies) replies. Press Start to keep going."

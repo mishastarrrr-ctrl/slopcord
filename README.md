@@ -25,7 +25,8 @@ in System Settings > Privacy & Security > Accessibility, then allow it again.
 
 - **My character:** it plays whoever you describe.
 - **The other person:** it copies whoever it is answering. It learns their favourite words,
-  phrases, openers, emoji, message length, capitals and punctuation, and gets closer the more
+  phrases, openers, emoji, message length, capitals, punctuation, topics and
+  opinions, and how many messages they send in a row. It gets closer the more
   they write. It keeps up to 500 of their messages in
   `~/Library/Application Support/Slopcord/styles.json`, only on your Mac. **Forget** deletes them.
 

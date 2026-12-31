@@ -195,8 +195,8 @@ actor DiscordScreen {
 
     // MARK: Typing
 
-    /// Brings Discord forward, types the text, checks it, and presses Return.
-    func send(_ text: String, inChannel channel: String) async throws {
+    /// Brings Discord forward, then types and sends each message, pausing in between.
+    func send(_ messages: [String], pause: Double, inChannel channel: String) async throws {
         guard let app = discord(), let before = read(), before.channelID == channel, let box else {
             throw ScreenError.movedAway
         }
@@ -210,6 +210,18 @@ actor DiscordScreen {
         AXUIElementSetAttributeValue(box.element, "AXFocused" as CFString, kCFBooleanTrue)
         try await wait { self.isFocused(box, in: app) }
 
+        for (index, text) in messages.enumerated() {
+            if index > 0 { try await Task.sleep(for: .seconds(pause)) }
+            guard rows().last?.channel == channel else { throw ScreenError.movedAway }
+            guard boxText().isEmpty else { throw ScreenError.draftInBox }
+            try await type(text, into: box, of: app, inChannel: channel)
+        }
+    }
+
+    /// Types one message, checks it, and presses Return.
+    private func type(
+        _ text: String, into box: AXNode, of app: NSRunningApplication, inChannel channel: String
+    ) async throws {
         // The space at the end closes any emoji or command popup, so Return sends the message.
         for character in text + " " {
             guard isInFront(app) else { throw ScreenError.movedAway }

@@ -113,6 +113,7 @@ final class CoreTests: XCTestCase {
         for word in ["bruh", "fr", "rn", "nah", "u"] { XCTAssertTrue(style.words.contains(word), "\(style.words)") }
         XCTAssertEqual(style.openers.first, "bruh")
         XCTAssertEqual(style.emoji, ["😭"])
+        XCTAssertFalse(style.topics.contains("thats"))
         XCTAssertTrue(style.habits.contains("writes in all lowercase"))
     }
 
@@ -144,11 +145,50 @@ final class CoreTests: XCTestCase {
     }
 
     func testCopyPrompt() throws {
-        let p = Prompt.build(copying: bob(), history: [msg(99, "Bob", "wyd tn")], isMine: { _ in false })
+        let p = Prompt.build(copying: bob(), messages: 3, history: [msg(99, "Bob", "wyd tn")], isMine: { _ in false })
         XCTAssertTrue(p[0].content.contains("bruh what 😭"))
         XCTAssertEqual(p[1].content, "wyd tn")
         if let path = ProcessInfo.processInfo.environment["PROMPT_OUT"] {
             try p[0].content.write(toFile: path, atomically: true, encoding: .utf8)
         }
+    }
+
+    /// A message number for something sent this many seconds after the start.
+    func at(_ seconds: Double) -> UInt64 { UInt64(1_000_000_000 + seconds * 1000) << 22 }
+
+    func testLearnsRhythm() {
+        var memory = StyleMemory()
+        // Three in a row, three in a row, then two, with two seconds between messages.
+        let times: [Double] = [0, 2, 4, 100, 102, 104, 300, 302]
+        _ = memory.learn(from: times.map { msg(at($0), "Bob", "msg \($0)") })
+        let style = memory.style(of: "Bob")
+        XCTAssertEqual(style.bursts, [3, 3, 2])
+        XCTAssertEqual(style.burstPause, 2, accuracy: 0.01)
+        XCTAssertTrue(style.habits.contains("sends about 3 messages in a row"), "\(style.habits)")
+        XCTAssertTrue((2...3).contains(style.messagesToSend()))
+        XCTAssertEqual(StyleMemory().style(of: "amy").messagesToSend(), 1)
+    }
+
+    func testLearnsTopicsAndOpinions() {
+        var memory = StyleMemory()
+        let texts = ["minecraft is the best game", "wanna play minecraft tn", "i hate math so much",
+                     "math test tomorrow", "bruh what", "bruh ok"]
+        _ = memory.learn(from: texts.enumerated().map { msg(at(Double($0) * 100), "Bob", $1) })
+        let style = memory.style(of: "Bob")
+        XCTAssertTrue(style.topics.contains("minecraft"), "\(style.topics)")
+        XCTAssertTrue(style.topics.contains("math"), "\(style.topics)")
+        XCTAssertFalse(style.topics.contains("bruh"))
+        XCTAssertEqual(style.opinions, ["minecraft is the best game", "i hate math so much"])
+        XCTAssertEqual(style.said(about: "did u do the math homework"), ["math test tomorrow", "i hate math so much"])
+        XCTAssertEqual(style.said(about: "hi"), [])
+    }
+
+    func testSplitsIntoMessages() {
+        XCTAssertEqual(Prompt.messages("1. bruh\n2. no way\n\n3. fr", count: 3), ["bruh", "no way", "fr"])
+        XCTAssertEqual(Prompt.messages("bruh! no way. fr", count: 2), ["bruh!", "no way."])
+        XCTAssertEqual(Prompt.messages("bruh\nno way", count: 1), ["bruh no way"])
+        XCTAssertEqual(Prompt.messages("ikr that sucks 😭 rn bruh 💀", count: 3), ["ikr that sucks 😭", "rn bruh 💀"])
+        XCTAssertEqual(Prompt.messages("lol\nlol", count: 3), ["lol"])
+        XCTAssertEqual(Prompt.messages(" \n ", count: 2), [])
     }
 }

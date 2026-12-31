@@ -101,6 +101,10 @@ struct ContentView: View {
                     learned("Phrases", style.phrases)
                     learned("Starts with", style.openers)
                     learned("Emoji", style.emoji)
+                    learned("Topics", style.topics)
+                    if !style.opinions.isEmpty {
+                        LabeledContent("Opinions", value: style.opinions.joined(separator: "\n"))
+                    }
                     Button("Forget \(style.name)") { engine.forget(style.name) }.disabled(engine.running)
                 }
             }

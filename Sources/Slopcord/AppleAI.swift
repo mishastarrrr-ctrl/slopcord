@@ -33,7 +33,7 @@ enum AppleAI {
         let session = LanguageModelSession(transcript: Transcript(entries: entries))
         do {
             let options = GenerationOptions(temperature: 0.8, maximumResponseTokens: 80)
-            return Prompt.clean(try await session.respond(to: newest.content, options: options).content)
+            return try await session.respond(to: newest.content, options: options).content
         } catch let error as LanguageModelSession.GenerationError {
             switch error {
             case .guardrailViolation, .refusal, .unsupportedLanguageOrLocale: return nil

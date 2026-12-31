@@ -33,9 +33,10 @@ public enum Prompt {
 
     /// Copies how someone texts instead of playing a character.
     public static func build(
-        copying style: Style, history: [ChatMessage], isMine: (ChatMessage) -> Bool, limit: Int = 12
+        copying style: Style, messages count: Int = 1, history: [ChatMessage], isMine: (ChatMessage) -> Bool, limit: Int = 12
     ) -> [AIMessage] {
-        build(instructions: style.instructions, history: history, isMine: isMine, limit: limit)
+        let instructions = style.instructions(replyingTo: history.last?.text ?? "", messages: count)
+        return build(instructions: instructions, history: history, isMine: isMine, limit: limit)
     }
 
     private static func build(
@@ -61,6 +62,25 @@ public enum Prompt {
         if let last = turns.last, last.role == "user", asksIfAI(last.content) { system += "\n\n" + admitAI }
         return [AIMessage(role: "system", content: system)]
             + turns.map { AIMessage(role: $0.role, content: $0.content) }
+    }
+
+    /// Splits model output into up to `count` messages, each safe to type.
+    public static func messages(_ raw: String, count: Int) -> [String] {
+        guard count > 1 else { return [clean(raw)].filter { !$0.isEmpty } }
+        let text = raw.replacingOccurrences(of: "(?s)<think>.*?(</think>|$)", with: "", options: .regularExpression)
+            .replacingOccurrences(of: " / ", with: "\n")
+        func split(_ separator: String) -> [String] {
+            text.replacingOccurrences(of: separator, with: "\n", options: .regularExpression)
+                .components(separatedBy: .newlines)
+                .map { clean($0.replacingOccurrences(of: #"^\s*([-*•]|\d+[.)])\s+"#, with: "", options: .regularExpression)) }
+                .filter { !$0.isEmpty }
+        }
+        var parts = split("\n")
+        // If it ignored the request to use separate lines, split after sentences and emoji.
+        if parts.count == 1 { parts = split(#"(?<=[.!?\p{Emoji_Presentation}])\s+"#) }
+        var unique: [String] = []
+        for part in parts where !unique.contains(part) { unique.append(part) }
+        return Array(unique.prefix(count))
     }
 
     /// Makes model output safe to type into Discord as a single message.
